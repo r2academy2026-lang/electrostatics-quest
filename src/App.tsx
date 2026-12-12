@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { CurriculumOverview } from './components/curriculum/CurriculumOverview';
 import { ModuleLessonView } from './components/curriculum/ModuleLessonView';
@@ -6,15 +6,114 @@ import { SimulationHub } from './components/simulations/SimulationHub';
 import { ProblemLabView } from './components/problems/ProblemLabView';
 import { QuizView } from './components/quizzes/QuizView';
 import { RevisionHubView } from './components/revision/RevisionHubView';
+import { CURRICULUM_MODULES } from './data/curriculum';
 import { useQuestProgress } from './hooks/useQuestProgress';
 import { ModuleId, NavSection } from './types/electrostatics';
 
+const VALID_MODULE_IDS = new Set<ModuleId>(CURRICULUM_MODULES.map((m) => m.id));
+
+interface RouteState {
+  navSection: NavSection;
+  selectedLessonId: ModuleId | null;
+  activeSimModuleId: ModuleId;
+  activeQuizModuleId: ModuleId;
+  quizMode: 'module' | 'exam';
+}
+
+function isModuleId(value: string | undefined): value is ModuleId {
+  return Boolean(value && VALID_MODULE_IDS.has(value as ModuleId));
+}
+
+function parseHashRoute(hashStr: string): RouteState {
+  const cleaned = hashStr.replace(/^#\/?/, '').trim();
+  const [segment, sub] = cleaned.split('/');
+
+  switch (segment) {
+    case 'lessons':
+      return {
+        navSection: 'curriculum',
+        selectedLessonId: isModuleId(sub) ? sub : 'charge-basics',
+        activeSimModuleId: isModuleId(sub) ? sub : 'charge-basics',
+        activeQuizModuleId: 'charge-basics',
+        quizMode: 'module',
+      };
+    case 'simulations':
+      return {
+        navSection: 'simulations',
+        selectedLessonId: null,
+        activeSimModuleId: isModuleId(sub) ? sub : 'charge-basics',
+        activeQuizModuleId: 'charge-basics',
+        quizMode: 'module',
+      };
+    case 'problems':
+      return {
+        navSection: 'problems',
+        selectedLessonId: null,
+        activeSimModuleId: 'charge-basics',
+        activeQuizModuleId: 'charge-basics',
+        quizMode: 'module',
+      };
+    case 'quizzes':
+      return {
+        navSection: 'quizzes',
+        selectedLessonId: null,
+        activeSimModuleId: 'charge-basics',
+        activeQuizModuleId: isModuleId(sub) ? sub : 'charge-basics',
+        quizMode: 'module',
+      };
+    case 'exam':
+      return {
+        navSection: 'quizzes',
+        selectedLessonId: null,
+        activeSimModuleId: 'charge-basics',
+        activeQuizModuleId: 'charge-basics',
+        quizMode: 'exam',
+      };
+    case 'revision':
+      return {
+        navSection: 'revision',
+        selectedLessonId: null,
+        activeSimModuleId: 'charge-basics',
+        activeQuizModuleId: 'charge-basics',
+        quizMode: 'module',
+      };
+    default:
+      return {
+        navSection: 'curriculum',
+        selectedLessonId: null,
+        activeSimModuleId: 'charge-basics',
+        activeQuizModuleId: 'charge-basics',
+        quizMode: 'module',
+      };
+  }
+}
+
+function buildHashPath(state: RouteState): string {
+  if (state.navSection === 'curriculum') {
+    return state.selectedLessonId ? `#/lessons/${state.selectedLessonId}` : '#/curriculum';
+  }
+  if (state.navSection === 'simulations') {
+    return `#/simulations/${state.activeSimModuleId}`;
+  }
+  if (state.navSection === 'problems') {
+    return '#/problems';
+  }
+  if (state.navSection === 'quizzes') {
+    return state.quizMode === 'exam' ? '#/exam' : `#/quizzes/${state.activeQuizModuleId}`;
+  }
+  if (state.navSection === 'revision') {
+    return '#/revision';
+  }
+  return '#/curriculum';
+}
+
 export default function App() {
-  const [navSection, setNavSection] = useState<NavSection>('curriculum');
-  const [selectedLessonId, setSelectedLessonId] = useState<ModuleId | null>(null);
-  const [activeSimModuleId, setActiveSimModuleId] = useState<ModuleId>('charge-basics');
-  const [activeQuizModuleId, setActiveQuizModuleId] = useState<ModuleId>('charge-basics');
-  const [quizMode, setQuizMode] = useState<'module' | 'exam'>('module');
+  const initial = typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : parseHashRoute('');
+  const [navSection, setNavSection] = useState<NavSection>(initial.navSection);
+  const [selectedLessonId, setSelectedLessonId] = useState<ModuleId | null>(initial.selectedLessonId);
+  const [activeSimModuleId, setActiveSimModuleId] = useState<ModuleId>(initial.activeSimModuleId);
+  const [activeQuizModuleId, setActiveQuizModuleId] = useState<ModuleId>(initial.activeQuizModuleId);
+  const [quizMode, setQuizMode] = useState<'module' | 'exam'>(initial.quizMode);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const {
@@ -31,11 +130,44 @@ export default function App() {
     resetProgress,
   } = useQuestProgress();
 
+  const syncHash = useCallback((next: RouteState) => {
+    if (typeof window === 'undefined') return;
+    const nextHash = buildHashPath(next);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!window.location.hash) {
+      window.history.replaceState(null, '', '#/curriculum');
+    }
+    const handleHashChange = () => {
+      const parsed = parseHashRoute(window.location.hash);
+      setNavSection(parsed.navSection);
+      setSelectedLessonId(parsed.selectedLessonId);
+      setActiveSimModuleId(parsed.activeSimModuleId);
+      setActiveQuizModuleId(parsed.activeQuizModuleId);
+      setQuizMode(parsed.quizMode);
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
   const openLesson = (id: ModuleId) => {
     setSelectedLessonId(id);
     setNavSection('curriculum');
     setLastVisitedModule(id);
     setMobileMenuOpen(false);
+    syncHash({
+      navSection: 'curriculum',
+      selectedLessonId: id,
+      activeSimModuleId,
+      activeQuizModuleId,
+      quizMode,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -43,6 +175,13 @@ export default function App() {
     setActiveSimModuleId(id);
     setNavSection('simulations');
     setMobileMenuOpen(false);
+    syncHash({
+      navSection: 'simulations',
+      selectedLessonId: null,
+      activeSimModuleId: id,
+      activeQuizModuleId,
+      quizMode,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -51,6 +190,13 @@ export default function App() {
     setQuizMode('module');
     setNavSection('quizzes');
     setMobileMenuOpen(false);
+    syncHash({
+      navSection: 'quizzes',
+      selectedLessonId: null,
+      activeSimModuleId,
+      activeQuizModuleId: id,
+      quizMode: 'module',
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -58,10 +204,19 @@ export default function App() {
     setQuizMode('exam');
     setNavSection('quizzes');
     setMobileMenuOpen(false);
+    syncHash({
+      navSection: 'quizzes',
+      selectedLessonId: null,
+      activeSimModuleId,
+      activeQuizModuleId,
+      quizMode: 'exam',
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navigateTop = (target: NavSection) => {
+    const nextQuizMode = target === 'quizzes' ? 'module' : quizMode;
+    const nextLesson = target === 'curriculum' ? null : selectedLessonId;
     if (target === 'curriculum') {
       setSelectedLessonId(null);
     } else if (target === 'quizzes') {
@@ -69,7 +224,25 @@ export default function App() {
     }
     setNavSection(target);
     setMobileMenuOpen(false);
+    syncHash({
+      navSection: target,
+      selectedLessonId: nextLesson,
+      activeSimModuleId,
+      activeQuizModuleId,
+      quizMode: nextQuizMode,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSwitchQuizMode = (nextMode: 'module' | 'exam') => {
+    setQuizMode(nextMode);
+    syncHash({
+      navSection: 'quizzes',
+      selectedLessonId: null,
+      activeSimModuleId,
+      activeQuizModuleId,
+      quizMode: nextMode,
+    });
   };
 
   const navItems: Array<{ id: NavSection; label: string }> = [
@@ -174,7 +347,7 @@ export default function App() {
             moduleId={selectedLessonId}
             progress={progress}
             onSelectModule={openLesson}
-            onBackToCurriculum={() => setSelectedLessonId(null)}
+            onBackToCurriculum={() => navigateTop('curriculum')}
             onMarkSectionComplete={markSectionComplete}
             onMarkLessonComplete={markLessonComplete}
             onMarkInlineCheckSolved={markInlineCheckSolved}
@@ -186,7 +359,7 @@ export default function App() {
         {navSection === 'simulations' && (
           <SimulationHub
             activeModuleId={activeSimModuleId}
-            onSelectModule={setActiveSimModuleId}
+            onSelectModule={openSimulation}
             onOpenLesson={openLesson}
           />
         )}
@@ -200,8 +373,8 @@ export default function App() {
             mode={quizMode}
             activeModuleId={activeQuizModuleId}
             progress={progress}
-            onSelectModule={setActiveQuizModuleId}
-            onSwitchMode={setQuizMode}
+            onSelectModule={openModuleQuiz}
+            onSwitchMode={handleSwitchQuizMode}
             onRecordModuleQuiz={recordQuizResult}
             onRecordExamAttempt={recordExamAttempt}
           />

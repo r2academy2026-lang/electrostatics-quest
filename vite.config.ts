@@ -4,8 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  // In production builds, support explicit VITE_BASE_PATH (e.g. "/<repo-name>/" in GitHub Actions)
+  // or default to relative "./" so assets resolve cleanly under GitHub Pages project repositories.
+  const base = command === 'build' ? process.env.VITE_BASE_PATH || './' : '/';
+
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
