@@ -1,0 +1,6 @@
+{
+  "name": "Electrostatics Quest",
+  "description": "An interactive physics learning lab with live simulations, step-by-step lessons, numerical problem solvers, quizzes, and revision tools for mastering electrostatics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
